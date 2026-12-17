@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rental Check: is this holiday rental real?</title>
+<meta name="description" content="Paste a holiday-rental listing: we check the registration number, price, photos and payment links.">
+<link rel="stylesheet" href="/static/suite.css"><meta name="theme-color" content="#070709">
+<style>
+  form.check { display: flex; gap: 8px; flex-wrap: wrap; } form.check input { flex: 1 1 260px; min-width: 0; }
+  .verdict .label { font-size: 22px; font-weight: 700; }
+  .row-item { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; } .row-item:last-child { border: 0; }
+  .lvl-bad { color: var(--bad); } .lvl-warn { color: var(--warn); }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 14px; }
+  .facts dt { color: var(--muted); } .facts dd { margin: 0; word-break: break-word; }
+  #busy { display: none; } .loading #busy { display: inline; }
+</style></head>
+<body>
+<header class="bs-head"><a href="https://github.com/kozimateo/blackstar">Black Star</a><span>Everyday checks / 05</span></header>
+<main data-board="atlas"><div class="bs-code">Listing verification</div><h1>Rental Check</h1>
+  <p class="muted">Paste a holiday-rental listing link. We read it safely (no scripts run) and check the registration number, the price for the area, whether the photos were used on another listing, and any payment links.</p>
+  <form class="check" id="f">
+    <input id="u" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://… listing link" aria-label="Listing link" required>
+    <select id="cc" aria-label="Country"><option value="">Country (auto)</option><option>GR</option><option>ES</option><option>FR</option><option>IT</option><option>PT</option><option>NL</option><option>CY</option></select>
+    <button class="primary" type="submit">Check</button>
+  </form>
+  <p class="faint" style="font-size:12px">We keep only photo fingerprints and a hash of the link (to spot photos reused on other listings), never the page or anyone's details.</p>
+  <p id="busy" class="muted">Checking… up to 20 seconds.</p><p id="err" class="v-dangerous"></p>
+  <section id="out" hidden>
+    <div class="card verdict"><div class="label" id="vl"></div><div class="muted" id="vt"></div></div>
+    <h2>What we found</h2><div class="card" id="reasons"></div>
+    <h2>Listing</h2><div class="card"><dl class="facts" id="facts"></dl></div>
+    <div id="rsbox" hidden><h2>Search the photo yourself</h2><div class="card" id="rs"></div></div>
+  </section>
+</main>
+<footer>A warning is a reason to be careful, not proof. Never pay outside the booking platform.</footer>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const V = {likely_scam: ["Likely scam", "v-dangerous"], suspicious: ["Be careful", "v-suspicious"], no_red_flags: ["No red flags found", "v-safe"], unknown: ["Couldn't check", ""]};
+$("#f").onsubmit = async e => {
+  e.preventDefault(); document.body.classList.add("loading"); $("#err").textContent = ""; $("#out").hidden = true;
+  try {
+    const r = await fetch("/api/rental/check", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({url: $("#u").value.trim(), country: $("#cc").value || null})});
+    const x = await r.json(); if (!r.ok) throw new Error(x.detail || "Check failed");
+    const [label, cls] = V[x.verdict] || V.unknown;
+    $("#vl").textContent = label; $("#vl").className = "label " + cls;
+    $("#vt").textContent = x.platform ? "on " + x.platform : "";
+    $("#reasons").innerHTML = (x.reasons || []).map(r => `<div class="row-item lvl-${esc(r.level)}">${esc(r.text)}</div>`).join("") || "<p class='muted'>Nothing suspicious in what we could check.</p>";
+    const f = [["Title", x.title], ["Address", x.address], ["Price", x.price ? "€" + x.price : null], ["Registration", x.registration && x.registration.detail], ["Map", x.geocode && x.geocode.display], ["Photos checked", x.photos_checked]];
+    $("#facts").innerHTML = f.filter(r => r[1] != null).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join("");
+    $("#rsbox").hidden = !x.reverse_search;
+    if (x.reverse_search) $("#rs").innerHTML = Object.entries(x.reverse_search).map(([k, v]) => `<a href="${esc(v)}" rel="noopener nofollow" target="_blank">${esc(k)}</a>`).join(" · ");
+    $("#out").hidden = false;
+  } catch (e) { $("#err").textContent = e.message; } finally { document.body.classList.remove("loading"); }
+};
+</script>
+</body></html>
